@@ -223,10 +223,22 @@ async function routeOSRM(a,b){
  return{c,cd,ct,dist:cd[cd.length-1],dur:ct[ct.length-1],traffic:[],delay:null,src:'osrm'};
 }
 async function routeTT(a,b,key,t){
- const da=t<=Date.now()/1000+60?'now':isoLocal(t);
- const r=await fetch(`https://api.tomtom.com/routing/1/calculateRoute/${a.lat},${a.lon}:${b.lat},${b.lon}/json?key=${encodeURIComponent(key)}&traffic=true&travelMode=car&departAt=${encodeURIComponent(da)}&sectionType=traffic&instructionsType=coded&computeTravelTimeFor=all`);
- const j=await r.json().catch(()=>({}));
- if(!r.ok||!j.routes)throw new Error('TomTom : '+((j.detailedError&&j.detailedError.message)||(j.error&&j.error.description)||'clé refusée ou erreur '+r.status)+(r.status===401||r.status===403?' (vérifiez que la clé est complète et que le produit « Routing API » y est coché)':''));
+ const da=t<=Date.now()/1000+60?'now':isoLocal(t),loc=`${a.lat},${a.lon}:${b.lat},${b.lon}`,kk=encodeURIComponent(key),dp=da==='now'?'':'&departAt='+encodeURIComponent(da);
+ // Orbis (inclus dans la clé gratuite « Evaluation »), puis version simplifiée, puis ancienne API (clés payantes)
+ const tries=[
+  `https://api.tomtom.com/maps/orbis/routing/calculateRoute/${loc}/json?apiVersion=2&key=${kk}&traffic=live&travelMode=car${dp}&sectionType=traffic&instructionsType=coded`,
+  `https://api.tomtom.com/maps/orbis/routing/calculateRoute/${loc}/json?apiVersion=2&key=${kk}&traffic=live&travelMode=car${dp}&sectionType=traffic`,
+  `https://api.tomtom.com/maps/orbis/routing/calculateRoute/${loc}/json?apiVersion=2&key=${kk}&traffic=live${dp}`,
+  `https://api.tomtom.com/routing/1/calculateRoute/${loc}/json?key=${kk}&traffic=true&travelMode=car&departAt=${encodeURIComponent(da)}&sectionType=traffic&instructionsType=coded`
+ ];
+ let j=null,err='';
+ for(const u of tries){
+  const r=await fetch(u).catch(()=>null);
+  const x=r?await r.json().catch(()=>({})):{};
+  if(r&&r.ok&&x.routes&&x.routes.length){j=x;break}
+  err=(x.detailedError&&x.detailedError.message)||(x.error&&(x.error.description||x.error.message))||x.errorText||(r?'erreur '+r.status:'réseau');
+ }
+ if(!j)throw new Error('TomTom : '+err);
  const R=j.routes[0],c=R.legs.flatMap(l=>l.points).map(p=>[p.latitude,p.longitude]);
  const L=R.summary.lengthInMeters,T=R.summary.travelTimeInSeconds;
  let cd=[0];for(let i=1;i<c.length;i++)cd.push(cd[i-1]+hav(c[i-1],c[i]));
@@ -372,7 +384,7 @@ function drawMap(rows,keepView){
   const key=$('ttkey').value.trim();
   // fonds de carte utilisables sans adresse web (fichier ouvert en local) ; on bascule au suivant si les tuiles échouent
   const prov=[];
-  if(key)prov.push(['https://api.tomtom.com/map/1/tile/basic/main/{z}/{x}/{y}.png?key='+encodeURIComponent(key),{maxZoom:20,attribution:'© TomTom'}]);
+  if(key)prov.push(['https://api.tomtom.com/maps/orbis/display/raster/tile/{z}/{x}/{y}?apiVersion=2&style=street-light&key='+encodeURIComponent(key),{maxZoom:20,attribution:'© TomTom'}]);
   prov.push(['https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Fond © Esri, HERE, Garmin, OpenStreetMap'}]);
   prov.push(['https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}]);
   let pi=0,errs=0,tl=null;
